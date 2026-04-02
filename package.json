@@ -1,0 +1,117 @@
+{
+  "name": "claude-multi-pr",
+  "displayName": "Claude Multi-PR Agent",
+  "description": "Parallel multi-branch development with Claude AI agents",
+  "version": "0.1.0",
+  "publisher": "claude-multi-pr",
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "claudeMultiPr.newLane", "title": "New Branch Lane", "icon": "$(add)", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.deleteLane", "title": "Delete Lane", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.openLane", "title": "Open Lane", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.signIn", "title": "Sign In with Claude", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.signOut", "title": "Sign Out", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.createPr", "title": "Create Pull Request", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.reviewPr", "title": "Review with AI", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.scanVulnerabilities", "title": "Scan Vulnerabilities", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.generateCommitMessage", "title": "Generate Commit Message", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.editRules", "title": "Edit Agent Rules", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.stopAgent", "title": "Stop Agent", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.approveAction", "title": "Approve Agent Action", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.rejectAction", "title": "Reject Agent Action", "category": "Claude Multi-PR" }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claude-multi-pr",
+          "title": "Claude Multi-PR",
+          "icon": "assets/icons/logo.svg"
+        }
+      ]
+    },
+    "views": {
+      "claude-multi-pr": [
+        {
+          "id": "claudeMultiPr.lanes",
+          "name": "Branch Lanes",
+          "type": "tree"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        { "command": "claudeMultiPr.newLane", "when": "view == claudeMultiPr.lanes", "group": "navigation" },
+        { "command": "claudeMultiPr.signIn", "when": "view == claudeMultiPr.lanes && !claudeMultiPr.isSignedIn", "group": "navigation" }
+      ],
+      "view/item/context": [
+        { "command": "claudeMultiPr.openLane", "when": "viewItem == lane", "group": "inline" },
+        { "command": "claudeMultiPr.createPr", "when": "viewItem == lane" },
+        { "command": "claudeMultiPr.reviewPr", "when": "viewItem == lane" },
+        { "command": "claudeMultiPr.scanVulnerabilities", "when": "viewItem == lane" },
+        { "command": "claudeMultiPr.deleteLane", "when": "viewItem == lane" },
+        { "command": "claudeMultiPr.stopAgent", "when": "viewItem == lane" }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Multi-PR",
+      "properties": {
+        "claudeMultiPr.worktreeDir": {
+          "type": "string",
+          "default": ".worktrees",
+          "description": "Directory for git worktrees (relative to repo root)"
+        },
+        "claudeMultiPr.approvalMode": {
+          "type": "string",
+          "enum": ["manual", "auto", "auto-safe"],
+          "default": "manual",
+          "description": "Agent action approval mode"
+        },
+        "claudeMultiPr.maxParallelAgents": {
+          "type": "number",
+          "default": 3,
+          "description": "Maximum parallel agent sessions"
+        },
+        "claudeMultiPr.githubToken": {
+          "type": "string",
+          "default": "",
+          "description": "GitHub personal access token for PR operations"
+        }
+      }
+    },
+    "authentication": [
+      {
+        "id": "claude",
+        "label": "Claude AI"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "npm run build:webview && npm run build:ext",
+    "build:ext": "node esbuild.config.mjs --production",
+    "build:webview": "cd webview-ui && npm run build",
+    "watch": "node esbuild.config.mjs --watch",
+    "watch:webview": "cd webview-ui && npm run dev",
+    "lint": "eslint src/",
+    "test": "node ./test/runTest.ts",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@octokit/rest": "^21.0.0",
+    "simple-git": "^3.27.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0",
+    "@vscode/test-electron": "^2.4.0",
+    "@vscode/vsce": "^3.0.0"
+  }
+}

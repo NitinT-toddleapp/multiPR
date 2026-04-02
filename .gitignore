@@ -1,0 +1,6 @@
+node_modules/
+dist/
+webview-ui/build/
+webview-ui/node_modules/
+*.vsix
+.worktrees/
