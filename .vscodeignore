@@ -1,4 +1,6 @@
 .vscode/**
+.agents/**
+.claude/**
 src/**
 webview-ui/src/**
 webview-ui/node_modules/**
@@ -8,4 +10,5 @@ docs/**
 .gitignore
 tsconfig.json
 esbuild.config.mjs
+skills-lock.json
 **/*.map

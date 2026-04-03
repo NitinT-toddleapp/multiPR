@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "publisher": "claude-multi-pr",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/claude-multi-pr"
+  },
   "engines": { "vscode": "^1.90.0" },
   "categories": ["AI", "Other"],
   "activationEvents": ["onStartupFinished"],
