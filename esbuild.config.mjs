@@ -12,7 +12,7 @@ const ctx = await esbuild.context({
   sourcesContent: false,
   platform: "node",
   outfile: "dist/extension.js",
-  external: ["vscode"],
+  external: ["vscode", "@octokit/rest"],
   logLevel: "info",
 });
 

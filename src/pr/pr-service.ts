@@ -1,4 +1,3 @@
-import { Octokit } from "@octokit/rest";
 import Anthropic from "@anthropic-ai/sdk";
 import * as vscode from "vscode";
 import { GitService } from "../git/git-service";
@@ -7,17 +6,15 @@ import { CONFIG } from "../constants";
 import type { PullRequestInfo } from "./types";
 
 export class PrService {
-  private octokit: Octokit | undefined;
+  constructor(private readonly gitService: GitService) {}
 
-  constructor(private readonly gitService: GitService) {
-    this.initOctokit();
-  }
-
-  private initOctokit(): void {
+  private async getOctokit() {
     const token = vscode.workspace.getConfiguration().get<string>(CONFIG.GITHUB_TOKEN);
-    if (token) {
-      this.octokit = new Octokit({ auth: token });
+    if (!token) {
+      throw new Error("GitHub token not configured. Set claudeMultiPr.githubToken in settings.");
     }
+    const { Octokit } = await import("@octokit/rest");
+    return new Octokit({ auth: token });
   }
 
   async createPr(
@@ -26,9 +23,7 @@ export class PrService {
     baseBranch: string,
     claudeApiKey: string
   ): Promise<PullRequestInfo> {
-    if (!this.octokit) {
-      throw new Error("GitHub token not configured. Set claudeMultiPr.githubToken in settings.");
-    }
+    const octokit = await this.getOctokit();
 
     await this.gitService.push(worktreePath, branchName);
 
@@ -42,7 +37,7 @@ export class PrService {
 
     const { owner, repo } = await this.getRemoteInfo();
 
-    const { data } = await this.octokit.pulls.create({
+    const { data } = await octokit.pulls.create({
       owner,
       repo,
       title,

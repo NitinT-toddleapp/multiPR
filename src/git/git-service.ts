@@ -33,9 +33,9 @@ export class GitService {
       deletions: diff.deletions + unstaged.deletions,
       files: [...diff.files, ...unstaged.files].map((f) => ({
         file: f.file,
-        changes: f.changes,
-        insertions: f.insertions,
-        deletions: f.deletions,
+        changes: "changes" in f ? f.changes : 0,
+        insertions: "insertions" in f ? f.insertions : 0,
+        deletions: "deletions" in f ? f.deletions : 0,
       })),
     };
   }
