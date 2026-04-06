@@ -21,11 +21,16 @@ export interface ToolCall {
   approved?: boolean;
 }
 
+import type { LlmProvider } from "../llm/llm-provider";
+
 export interface AgentConfig {
   laneId: string;
   branchName: string;
   worktreePath: string;
-  apiKey: string;
+  /** Set when using direct Anthropic API key mode. */
+  apiKey?: string;
+  /** Set when using Claude CLI or OpenAI-compat mode. */
+  provider?: LlmProvider;
   approvalMode: "manual" | "auto" | "auto-safe";
   systemPrompt: string;
 }

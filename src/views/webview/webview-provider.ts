@@ -6,8 +6,10 @@ import { PrReviewer } from "../../pr/pr-reviewer";
 import { VulnerabilityScanner } from "../../pr/vulnerability-scanner";
 import { ClaudeAuthProvider } from "../../auth/claude-auth-provider";
 import { EventBus } from "../../events/event-bus";
+import { createLlmProvider } from "../../llm/provider-factory";
 import { logError } from "../../utils/logger";
 import { postToWebview, sendStateUpdate } from "./state-sync";
+import type { LlmProvider } from "../../llm/llm-provider";
 import type { WebviewMessage } from "./message-handler";
 
 function getNonce(): string {
@@ -94,13 +96,23 @@ export class WebviewProvider {
     sendStateUpdate(panel, lane, session?.getMessages() ?? []);
   }
 
-  private async handleMessage(msg: WebviewMessage): Promise<void> {
+  private async getLlmProvider(): Promise<LlmProvider | null> {
     const apiKey = await this.authProvider.getToken();
-    if (!apiKey && msg.type !== "requestState") {
-      vscode.window.showErrorMessage("Please sign in with Claude first.");
-      return;
-    }
+    return createLlmProvider(apiKey ?? undefined);
+  }
 
+  private async requireLlmProvider(msgType: string): Promise<LlmProvider | null> {
+    const provider = await this.getLlmProvider();
+    if (!provider) {
+      vscode.window.showErrorMessage(
+        `"${msgType}" requires an AI provider. ` +
+        `Set claudeMultiPr.llmProvider to "claude-cli" (uses Claude Code) or "claude-api" (needs API key).`
+      );
+    }
+    return provider;
+  }
+
+  private async handleMessage(msg: WebviewMessage): Promise<void> {
     const lane = this.laneManager.getLane(msg.laneId);
     if (!lane) {
       return;
@@ -108,16 +120,32 @@ export class WebviewProvider {
 
     try {
       switch (msg.type) {
+        case "requestState": {
+          const panel = this.panels.get(msg.laneId);
+          if (panel) {
+            const session = this.agentManager.getSession(msg.laneId);
+            sendStateUpdate(panel, lane, session?.getMessages() ?? []);
+          }
+          break;
+        }
+
         case "sendMessage": {
+          const provider = await this.requireLlmProvider("sendMessage");
+          if (!provider) {
+            return;
+          }
+
           let session = this.agentManager.getSession(msg.laneId);
           if (!session) {
+            const apiKey = await this.authProvider.getToken();
             session = this.agentManager.createSession(
               msg.laneId,
               lane.branchName,
               lane.worktreePath,
-              apiKey!
+              apiKey ? apiKey : provider
             );
           }
+
           this.laneManager.updateLaneStatus(msg.laneId, "agent-running");
           session.sendMessage(msg.payload as string).then(() => {
             this.laneManager.updateLaneStatus(msg.laneId, "idle");
@@ -145,11 +173,13 @@ export class WebviewProvider {
         }
 
         case "createPr": {
+          // PR creation works without AI — just uses a template description
+          const provider = await this.getLlmProvider(); // optional
           const pr = await this.prService.createPr(
             lane.worktreePath,
             lane.branchName,
             "main",
-            apiKey!
+            provider ?? undefined
           );
           lane.prNumber = pr.number;
           lane.prUrl = pr.url;
@@ -159,32 +189,35 @@ export class WebviewProvider {
         }
 
         case "reviewPr": {
-          const review = await this.prReviewer.reviewChanges(lane.worktreePath, apiKey!);
+          const provider = await this.requireLlmProvider("reviewPr");
+          if (!provider) {
+            return;
+          }
+          const review = await this.prReviewer.reviewChanges(lane.worktreePath, provider);
           this.panels.get(msg.laneId)?.webview.postMessage({ type: "reviewResult", payload: review });
           break;
         }
 
         case "scanVulnerabilities": {
-          const scan = await this.vulnScanner.scan(lane.worktreePath, apiKey!);
+          const provider = await this.requireLlmProvider("scanVulnerabilities");
+          if (!provider) {
+            return;
+          }
+          const scan = await this.vulnScanner.scan(lane.worktreePath, provider);
           this.panels.get(msg.laneId)?.webview.postMessage({ type: "scanResult", payload: scan });
           break;
         }
 
         case "generateCommit": {
-          const message = await this.prService.generateCommitMessage(lane.worktreePath, apiKey!);
+          const provider = await this.requireLlmProvider("generateCommit");
+          if (!provider) {
+            return;
+          }
+          const message = await this.prService.generateCommitMessage(lane.worktreePath, provider);
           this.panels.get(msg.laneId)?.webview.postMessage({
             type: "agentMessage",
             payload: { role: "system", content: `Suggested commit message:\n\`${message}\`` },
           });
-          break;
-        }
-
-        case "requestState": {
-          const panel = this.panels.get(msg.laneId);
-          if (panel) {
-            const session = this.agentManager.getSession(msg.laneId);
-            sendStateUpdate(panel, lane, session?.getMessages() ?? []);
-          }
           break;
         }
       }

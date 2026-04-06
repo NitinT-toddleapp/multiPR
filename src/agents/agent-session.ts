@@ -1,35 +1,62 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { spawn } from "child_process";
 import { ToolExecutor, AGENT_TOOLS } from "./tool-executor";
 import { EventBus } from "../events/event-bus";
 import { log, logError } from "../utils/logger";
+import type { LlmProvider } from "../llm/llm-provider";
 import type { AgentConfig, AgentMessage, AgentState, ToolCall } from "./types";
 
+// ─── Text-protocol tool call format used by CLI/OpenAI-compat modes ─────────
+// Claude is instructed to emit:  TOOL_CALL:{"tool":"read_file","input":{"path":"x"}}
+const TOOL_CALL_RE = /TOOL_CALL:\s*(\{.*?\})\s*(?:\n|$)/gs;
+
+const TOOL_SYSTEM_PROMPT = `You are a coding agent working inside a git worktree. You have access to the following tools:
+
+${AGENT_TOOLS.map((t) => `- **${t.name}**: ${t.description}`).join("\n")}
+
+To use a tool, emit a line in this EXACT format (no markdown, no extra text on that line):
+TOOL_CALL:{"tool":"<name>","input":{<json params>}}
+
+After receiving a TOOL_RESULT line, continue reasoning. When your task is complete, respond normally.
+Never fabricate file contents — always use read_file first.`;
+
 export class AgentSession {
-  private client: Anthropic;
   private toolExecutor: ToolExecutor;
   private messages: AgentMessage[] = [];
   private conversationHistory: Anthropic.MessageParam[] = [];
+  private textHistory: Array<{ role: "user" | "assistant"; content: string }> = [];
   private state: AgentState = "idle";
   private abortController?: AbortController;
   private pendingApproval?: { resolve: (approved: boolean) => void };
+  private useApiKey: boolean;
+  private client?: Anthropic;
 
   constructor(
-    private readonly config: AgentConfig,
+    private readonly config: AgentConfig & { provider?: LlmProvider },
     private readonly eventBus: EventBus
   ) {
-    this.client = new Anthropic({ apiKey: config.apiKey });
     this.toolExecutor = new ToolExecutor(config.worktreePath);
+    this.useApiKey = !!config.apiKey;
+    if (this.useApiKey) {
+      this.client = new Anthropic({ apiKey: config.apiKey });
+    }
   }
 
   async sendMessage(userMessage: string): Promise<void> {
     this.addMessage("user", userMessage);
-    this.conversationHistory.push({ role: "user", content: userMessage });
-
     this.setState("thinking");
     this.abortController = new AbortController();
 
     try {
-      await this.runAgentLoop();
+      if (this.useApiKey && this.client) {
+        this.conversationHistory.push({ role: "user", content: userMessage });
+        await this.runApiLoop();
+      } else if (this.config.provider) {
+        this.textHistory.push({ role: "user", content: userMessage });
+        await this.runCliLoop();
+      } else {
+        this.addMessage("system", "No LLM provider configured. Set up an API key, Claude CLI, or OpenAI-compatible endpoint.");
+      }
     } catch (error) {
       if ((error as Error).name === "AbortError") {
         this.addMessage("system", "Agent stopped by user.");
@@ -44,11 +71,13 @@ export class AgentSession {
     this.setState("idle");
   }
 
-  private async runAgentLoop(): Promise<void> {
+  // ── Anthropic SDK loop (structured tool-use) ─────────────────────────────
+
+  private async runApiLoop(): Promise<void> {
     while (true) {
       this.abortController?.signal.throwIfAborted();
 
-      const response = await this.client.messages.create({
+      const response = await this.client!.messages.create({
         model: "claude-sonnet-4-20250514",
         max_tokens: 8096,
         system: this.config.systemPrompt,
@@ -100,6 +129,69 @@ export class AgentSession {
       this.setState("thinking");
     }
   }
+
+  // ── Text-protocol loop (Claude CLI / OpenAI-compat) ───────────────────────
+
+  private async runCliLoop(): Promise<void> {
+    const maxIterations = 10;
+
+    for (let i = 0; i < maxIterations; i++) {
+      this.abortController?.signal.throwIfAborted();
+
+      const prompt = this.buildCliPrompt();
+      const response = await this.config.provider!.complete(prompt, TOOL_SYSTEM_PROMPT);
+
+      // Extract tool calls
+      const toolCalls: Array<{ tool: string; input: Record<string, unknown> }> = [];
+      let cleanResponse = response;
+
+      for (const match of response.matchAll(TOOL_CALL_RE)) {
+        try {
+          const parsed = JSON.parse(match[1]);
+          toolCalls.push(parsed);
+          cleanResponse = cleanResponse.replace(match[0], "").trim();
+        } catch {
+          // ignore malformed
+        }
+      }
+
+      if (cleanResponse) {
+        this.addMessage("assistant", cleanResponse);
+        this.textHistory.push({ role: "assistant", content: cleanResponse });
+      }
+
+      if (toolCalls.length === 0) {
+        break;
+      }
+
+      this.setState("executing");
+      const toolResultLines: string[] = [];
+
+      for (const call of toolCalls) {
+        const fakeId = crypto.randomUUID();
+        const approved = await this.requestApproval({ id: fakeId, name: call.tool, input: call.input });
+        if (!approved) {
+          toolResultLines.push(`TOOL_RESULT:{"tool":"${call.tool}","result":"Rejected by user."}`);
+          continue;
+        }
+
+        const result = await this.toolExecutor.execute(call.tool, call.input);
+        toolResultLines.push(`TOOL_RESULT:{"tool":"${call.tool}","result":${JSON.stringify(result)}}`);
+      }
+
+      const toolResultContent = toolResultLines.join("\n");
+      this.textHistory.push({ role: "user", content: toolResultContent });
+      this.setState("thinking");
+    }
+  }
+
+  private buildCliPrompt(): string {
+    return this.textHistory
+      .map((m) => `[${m.role.toUpperCase()}]\n${m.content}`)
+      .join("\n\n");
+  }
+
+  // ── Shared helpers ────────────────────────────────────────────────────────
 
   private async requestApproval(tool: { id: string; name: string; input: Record<string, unknown> }): Promise<boolean> {
     if (this.config.approvalMode === "auto") {

@@ -1,8 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
 import * as vscode from "vscode";
 import { GitService } from "../git/git-service";
 import { log } from "../utils/logger";
 import { CONFIG } from "../constants";
+import type { LlmProvider } from "../llm/llm-provider";
 import type { PullRequestInfo } from "./types";
 
 export class PrService {
@@ -21,7 +21,8 @@ export class PrService {
     worktreePath: string,
     branchName: string,
     baseBranch: string,
-    claudeApiKey: string
+    /** Optional — if absent, a template description is used instead of AI generation. */
+    provider?: LlmProvider
   ): Promise<PullRequestInfo> {
     const octokit = await this.getOctokit();
 
@@ -29,11 +30,10 @@ export class PrService {
 
     const diff = await this.gitService.getDiff(worktreePath);
     const commits = await this.gitService.getLog(worktreePath);
-    const { title, body } = await this.generatePrDescription(
-      diff,
-      commits.map((c) => c.message),
-      claudeApiKey
-    );
+
+    const { title, body } = provider
+      ? await this.generatePrDescription(diff, commits.map((c) => c.message), provider)
+      : this.templatePrDescription(branchName, commits.map((c) => c.message));
 
     const { owner, repo } = await this.getRemoteInfo();
 
@@ -62,18 +62,11 @@ export class PrService {
   private async generatePrDescription(
     diff: string,
     commitMessages: string[],
-    apiKey: string
+    provider: LlmProvider
   ): Promise<{ title: string; body: string }> {
-    const client = new Anthropic({ apiKey });
     const truncatedDiff = diff.length > 15000 ? diff.slice(0, 15000) + "\n... (truncated)" : diff;
 
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 1024,
-      messages: [
-        {
-          role: "user",
-          content: `Generate a PR title and description based on:
+    const prompt = `Generate a PR title and description based on:
 
 Commits:
 ${commitMessages.join("\n")}
@@ -82,12 +75,9 @@ Diff (may be truncated):
 ${truncatedDiff}
 
 Respond in JSON format:
-{"title": "short descriptive title", "body": "## Summary\\n...\\n## Changes\\n...\\n## Testing\\n..."}`,
-        },
-      ],
-    });
+{"title": "short descriptive title", "body": "## Summary\\n...\\n## Changes\\n...\\n## Testing\\n..."}`;
 
-    const text = response.content[0].type === "text" ? response.content[0].text : "";
+    const text = await provider.complete(prompt);
     try {
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
@@ -100,27 +90,25 @@ Respond in JSON format:
     return { title: commitMessages[0] ?? "Update", body: text };
   }
 
-  async generateCommitMessage(worktreePath: string, apiKey: string): Promise<string> {
+  private templatePrDescription(
+    branchName: string,
+    commitMessages: string[]
+  ): { title: string; body: string } {
+    const title = commitMessages[0] ?? branchName;
+    const body = `## Summary\n\n${commitMessages.map((m) => `- ${m}`).join("\n")}\n\n## Changes\n\n_Review the diff for details._\n\n## Testing\n\n_Manual testing required._`;
+    return { title, body };
+  }
+
+  async generateCommitMessage(worktreePath: string, provider: LlmProvider): Promise<string> {
     const diff = await this.gitService.getDiff(worktreePath);
     if (!diff) {
       return "chore: no changes";
     }
 
-    const client = new Anthropic({ apiKey });
     const truncatedDiff = diff.length > 10000 ? diff.slice(0, 10000) + "\n..." : diff;
-
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 200,
-      messages: [
-        {
-          role: "user",
-          content: `Generate a single-line git commit message (conventional commits format) for this diff:\n\n${truncatedDiff}`,
-        },
-      ],
-    });
-
-    const text = response.content[0].type === "text" ? response.content[0].text : "";
+    const text = await provider.complete(
+      `Generate a single-line git commit message (conventional commits format) for this diff:\n\n${truncatedDiff}`
+    );
     return text.trim().replace(/^["']|["']$/g, "");
   }
 

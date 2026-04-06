@@ -5,6 +5,7 @@ import { AgentSession } from "./agent-session";
 import { getSystemPrompt } from "./rules-loader";
 import { log } from "../utils/logger";
 import { CONFIG } from "../constants";
+import type { LlmProvider } from "../llm/llm-provider";
 
 export class AgentManager extends Disposable {
   private sessions = new Map<string, AgentSession>();
@@ -17,7 +18,8 @@ export class AgentManager extends Disposable {
     laneId: string,
     branchName: string,
     worktreePath: string,
-    apiKey: string
+    /** Pass an LlmProvider for CLI/OpenAI-compat, or a string API key for direct Anthropic. */
+    providerOrKey: LlmProvider | string
   ): AgentSession {
     if (this.sessions.has(laneId)) {
       return this.sessions.get(laneId)!;
@@ -37,12 +39,15 @@ export class AgentManager extends Disposable {
         .getConfiguration()
         .get<"manual" | "auto" | "auto-safe">(CONFIG.APPROVAL_MODE) ?? "manual";
 
+    const isApiKey = typeof providerOrKey === "string";
+
     const session = new AgentSession(
       {
         laneId,
         branchName,
         worktreePath,
-        apiKey,
+        apiKey: isApiKey ? providerOrKey : undefined,
+        provider: isApiKey ? undefined : providerOrKey,
         approvalMode,
         systemPrompt: getSystemPrompt(worktreePath, branchName),
       },
@@ -50,7 +55,7 @@ export class AgentManager extends Disposable {
     );
 
     this.sessions.set(laneId, session);
-    log(`Agent session created for lane ${laneId}`);
+    log(`Agent session created for lane ${laneId} (provider: ${isApiKey ? "api-key" : (providerOrKey as LlmProvider).name})`);
     return session;
   }
 

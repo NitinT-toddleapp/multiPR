@@ -84,6 +84,34 @@
           "type": "string",
           "default": "",
           "description": "GitHub personal access token for PR operations"
+        },
+        "claudeMultiPr.llmProvider": {
+          "type": "string",
+          "enum": ["auto", "claude-api", "claude-cli", "openai-compatible", "none"],
+          "enumDescriptions": [
+            "Auto-detect: tries claude-api → claude-cli → openai-compatible",
+            "Anthropic API key (set via Sign In command)",
+            "Claude Code CLI — no API key needed, uses your Claude login",
+            "Any OpenAI-compatible endpoint (LM Studio, Ollama, Jan, etc.)",
+            "Disable AI features (lane + GitHub PR management only)"
+          ],
+          "default": "auto",
+          "description": "Which AI backend to use. 'claude-cli' works with Claude Code without an API key."
+        },
+        "claudeMultiPr.openaiCompatBaseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434/v1",
+          "description": "Base URL for OpenAI-compatible API (LM Studio default: http://localhost:1234/v1, Ollama: http://localhost:11434/v1)"
+        },
+        "claudeMultiPr.openaiCompatModel": {
+          "type": "string",
+          "default": "llama3",
+          "description": "Model name for OpenAI-compatible API (e.g. llama3, mistral, codellama)"
+        },
+        "claudeMultiPr.openaiCompatApiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API key for OpenAI-compatible API (leave empty for local endpoints like Ollama)"
         }
       }
     },
