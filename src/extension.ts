@@ -15,33 +15,50 @@ import { WebviewProvider } from "./views/webview/webview-provider";
 import { StatusBarManager } from "./views/status-bar/status-bar-manager";
 import type { LaneTreeItem } from "./views/sidebar/lane-tree-item";
 
-export function activate(context: vscode.ExtensionContext): void {
-  const outputChannel = vscode.window.createOutputChannel("Claude Multi-PR");
-  initLogger(outputChannel);
-  log("Activating Claude Multi-PR extension...");
+// Holds all workspace-scoped service instances so they can be torn down on folder change
+interface WorkspaceServices {
+  eventBus: EventBus;
+  gitService: GitService;
+  worktreeManager: WorktreeManager;
+  laneManager: LaneManager;
+  agentManager: AgentManager;
+  prService: PrService;
+  prReviewer: PrReviewer;
+  treeProvider: LaneTreeProvider;
+  treeView: vscode.TreeView<LaneTreeItem>;
+  webviewProvider: WebviewProvider;
+  statusBar: StatusBarManager;
+  dispose(): void;
+}
 
-  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-  if (!workspaceFolder) {
-    vscode.window.showWarningMessage(
-      "Claude Multi-PR: Open a git repository to use branch lanes."
-    );
-    return;
-  }
+function initWorkspaceServices(
+  folder: vscode.WorkspaceFolder,
+  context: vscode.ExtensionContext,
+  authProvider: ClaudeAuthProvider,
+  vulnScanner: VulnerabilityScanner
+): WorkspaceServices {
+  const repoRoot = folder.uri.fsPath;
 
-  const repoRoot = workspaceFolder.uri.fsPath;
-
-  // Core services
   const eventBus = new EventBus();
-  const authProvider = new ClaudeAuthProvider(context);
   const gitService = new GitService(repoRoot);
   const worktreeManager = new WorktreeManager(repoRoot);
-  const laneManager = new LaneManager(worktreeManager, eventBus, context.globalState);
+  // Namespace persisted lanes per workspace so projects don't bleed into each other
+  const scopedState: vscode.Memento = {
+    get<T>(key: string, defaultValue?: T): T {
+      return context.globalState.get<T>(`${repoRoot}:${key}`, defaultValue as T) as T;
+    },
+    update(key: string, value: unknown): Thenable<void> {
+      return context.globalState.update(`${repoRoot}:${key}`, value);
+    },
+    keys(): readonly string[] {
+      return context.globalState.keys().filter((k) => k.startsWith(`${repoRoot}:`));
+    },
+  };
+  const laneManager = new LaneManager(worktreeManager, eventBus, scopedState);
   const agentManager = new AgentManager(eventBus);
   const prService = new PrService(gitService);
   const prReviewer = new PrReviewer(gitService);
-  const vulnScanner = new VulnerabilityScanner();
 
-  // Views
   const treeProvider = new LaneTreeProvider(laneManager, eventBus);
   const treeView = vscode.window.createTreeView(VIEWS.LANES, {
     treeDataProvider: treeProvider,
@@ -61,9 +78,71 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const statusBar = new StatusBarManager(laneManager, eventBus);
 
-  // Commands
+  return {
+    eventBus,
+    gitService,
+    worktreeManager,
+    laneManager,
+    agentManager,
+    prService,
+    prReviewer,
+    treeProvider,
+    treeView,
+    webviewProvider,
+    statusBar,
+    dispose() {
+      eventBus.dispose();
+      agentManager.dispose();
+      treeView.dispose();
+      statusBar.dispose();
+      webviewProvider.dispose();
+      treeProvider.dispose();
+    },
+  };
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const outputChannel = vscode.window.createOutputChannel("Claude Multi-PR");
+  initLogger(outputChannel);
+  log("Activating Claude Multi-PR extension...");
+
+  // Auth and scanner are not workspace-scoped — share across workspace changes
+  const authProvider = new ClaudeAuthProvider(context);
+  const vulnScanner = new VulnerabilityScanner();
+
+  let services: WorkspaceServices | undefined;
+
+  function setupForFolder(folder: vscode.WorkspaceFolder | undefined): void {
+    services?.dispose();
+    services = undefined;
+
+    if (!folder) {
+      vscode.window.showWarningMessage(
+        "Claude Multi-PR: Open a git repository to use branch lanes."
+      );
+      return;
+    }
+
+    log(`Initializing services for workspace: ${folder.uri.fsPath}`);
+    services = initWorkspaceServices(folder, context, authProvider, vulnScanner);
+  }
+
+  // Initialize for the current workspace folder
+  setupForFolder(vscode.workspace.workspaceFolders?.[0]);
+
+  // Re-initialize when workspace folders change (covers Dev Host folder switches)
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      setupForFolder(vscode.workspace.workspaceFolders?.[0]);
+    })
+  );
+
+  // Commands — delegate to current services so they always target the active workspace
   context.subscriptions.push(
     vscode.commands.registerCommand(COMMANDS.NEW_LANE, async () => {
+      if (!services) { return; }
+      const { laneManager, webviewProvider } = services;
+
       const branchName = await vscode.window.showInputBox({
         prompt: "Branch name for new lane",
         placeHolder: "feature/my-feature",
@@ -93,12 +172,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand(COMMANDS.OPEN_LANE, (laneId: string) => {
-      webviewProvider.openLanePanel(laneId);
+      services?.webviewProvider.openLanePanel(laneId);
     }),
 
     vscode.commands.registerCommand(
       COMMANDS.DELETE_LANE,
       async (item: LaneTreeItem) => {
+        if (!services) { return; }
+        const { agentManager, laneManager } = services;
+
         const confirm = await vscode.window.showWarningMessage(
           `Delete lane "${item.lane.branchName}"? This removes the worktree and branch.`,
           { modal: true },
@@ -135,16 +217,20 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       COMMANDS.STOP_AGENT,
       (item: LaneTreeItem) => {
-        agentManager.stopSession(item.lane.id);
-        laneManager.updateLaneStatus(item.lane.id, "idle");
+        if (!services) { return; }
+        services.agentManager.stopSession(item.lane.id);
+        services.laneManager.updateLaneStatus(item.lane.id, "idle");
       }
     ),
 
     vscode.commands.registerCommand(COMMANDS.REFRESH_LANES, () => {
-      treeProvider.refresh();
+      services?.treeProvider.refresh();
     }),
 
     vscode.commands.registerCommand(COMMANDS.IMPORT_WORKTREES, async () => {
+      if (!services) { return; }
+      const { worktreeManager, laneManager } = services;
+
       const allWorktrees = await worktreeManager.listWorktrees();
       const nonMain = allWorktrees.filter((wt) => !wt.isMain);
       const existingBranches = new Set(laneManager.getAllLanes().map((l) => l.branchName));
@@ -190,7 +276,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand(COMMANDS.EDIT_RULES, async () => {
-      const rulesPath = vscode.Uri.joinPath(workspaceFolder.uri, ".claude-rules.md");
+      const folder = vscode.workspace.workspaceFolders?.[0];
+      if (!folder) { return; }
+
+      const rulesPath = vscode.Uri.joinPath(folder.uri, ".claude-rules.md");
       try {
         await vscode.workspace.fs.stat(rulesPath);
       } catch {
@@ -207,14 +296,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register disposables
   context.subscriptions.push(
-    eventBus,
     authProvider,
-    agentManager,
-    treeView,
-    statusBar,
-    { dispose: () => webviewProvider.dispose() },
-    { dispose: () => treeProvider.dispose() },
-    outputChannel
+    outputChannel,
+    { dispose: () => services?.dispose() }
   );
 
   log("Claude Multi-PR extension activated successfully.");
