@@ -16,8 +16,10 @@
   "contributes": {
     "commands": [
       { "command": "claudeMultiPr.newLane", "title": "New Branch Lane", "icon": "$(add)", "category": "Claude Multi-PR" },
-      { "command": "claudeMultiPr.deleteLane", "title": "Delete Lane", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.deleteLane", "title": "Delete Lane", "icon": "$(trash)", "category": "Claude Multi-PR" },
       { "command": "claudeMultiPr.openLane", "title": "Open Lane", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.refreshLanes", "title": "Refresh Lanes", "icon": "$(refresh)", "category": "Claude Multi-PR" },
+      { "command": "claudeMultiPr.importWorktrees", "title": "Import Existing Worktrees", "icon": "$(repo-sync)", "category": "Claude Multi-PR" },
       { "command": "claudeMultiPr.signIn", "title": "Sign In with Claude", "category": "Claude Multi-PR" },
       { "command": "claudeMultiPr.signOut", "title": "Sign Out", "category": "Claude Multi-PR" },
       { "command": "claudeMultiPr.createPr", "title": "Create Pull Request", "category": "Claude Multi-PR" },
@@ -50,14 +52,16 @@
     "menus": {
       "view/title": [
         { "command": "claudeMultiPr.newLane", "when": "view == claudeMultiPr.lanes", "group": "navigation" },
+        { "command": "claudeMultiPr.importWorktrees", "when": "view == claudeMultiPr.lanes", "group": "navigation" },
+        { "command": "claudeMultiPr.refreshLanes", "when": "view == claudeMultiPr.lanes", "group": "navigation" },
         { "command": "claudeMultiPr.signIn", "when": "view == claudeMultiPr.lanes && !claudeMultiPr.isSignedIn", "group": "navigation" }
       ],
       "view/item/context": [
         { "command": "claudeMultiPr.openLane", "when": "viewItem == lane", "group": "inline" },
+        { "command": "claudeMultiPr.deleteLane", "when": "viewItem == lane", "group": "inline" },
         { "command": "claudeMultiPr.createPr", "when": "viewItem == lane" },
         { "command": "claudeMultiPr.reviewPr", "when": "viewItem == lane" },
         { "command": "claudeMultiPr.scanVulnerabilities", "when": "viewItem == lane" },
-        { "command": "claudeMultiPr.deleteLane", "when": "viewItem == lane" },
         { "command": "claudeMultiPr.stopAgent", "when": "viewItem == lane" }
       ]
     },

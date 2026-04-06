@@ -140,6 +140,55 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     ),
 
+    vscode.commands.registerCommand(COMMANDS.REFRESH_LANES, () => {
+      treeProvider.refresh();
+    }),
+
+    vscode.commands.registerCommand(COMMANDS.IMPORT_WORKTREES, async () => {
+      const allWorktrees = await worktreeManager.listWorktrees();
+      const nonMain = allWorktrees.filter((wt) => !wt.isMain);
+      const existingBranches = new Set(laneManager.getAllLanes().map((l) => l.branchName));
+      const untracked = nonMain.filter((wt) => !existingBranches.has(wt.branch));
+
+      if (untracked.length === 0) {
+        vscode.window.showInformationMessage("No new worktrees found to import.");
+        return;
+      }
+
+      const picks = untracked.map((wt) => ({
+        label: wt.branch,
+        description: wt.path,
+        picked: true,
+        wt,
+      }));
+
+      const selected = await vscode.window.showQuickPick(picks, {
+        canPickMany: true,
+        placeHolder: "Select worktrees to import as lanes",
+        title: "Import Existing Worktrees",
+      });
+
+      if (!selected || selected.length === 0) {
+        return;
+      }
+
+      let imported = 0;
+      for (const item of selected) {
+        try {
+          await laneManager.importLane(item.wt.branch, item.wt.path);
+          imported++;
+        } catch (err) {
+          vscode.window.showErrorMessage(
+            `Failed to import ${item.wt.branch}: ${(err as Error).message}`
+          );
+        }
+      }
+
+      vscode.window.showInformationMessage(
+        `Imported ${imported} lane${imported !== 1 ? "s" : ""}.`
+      );
+    }),
+
     vscode.commands.registerCommand(COMMANDS.EDIT_RULES, async () => {
       const rulesPath = vscode.Uri.joinPath(workspaceFolder.uri, ".claude-rules.md");
       try {

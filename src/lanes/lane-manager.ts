@@ -58,6 +58,30 @@ export class LaneManager extends Disposable {
     log(`Lane deleted: ${lane.branchName} (${laneId})`);
   }
 
+  async importLane(branchName: string, worktreePath: string): Promise<Lane> {
+    const id = crypto.randomUUID();
+    const lane: Lane = {
+      id,
+      branchName,
+      worktreePath,
+      status: "idle",
+      description: `Imported from existing worktree`,
+      createdAt: Date.now(),
+    };
+
+    this.lanes.set(id, lane);
+    await this.persistLanes();
+
+    this.eventBus.emit("lane:created", {
+      laneId: id,
+      branchName,
+      worktreePath,
+    });
+
+    log(`Lane imported: ${branchName} (${id})`);
+    return lane;
+  }
+
   updateLaneStatus(laneId: string, status: LaneStatus): void {
     const lane = this.lanes.get(laneId);
     if (!lane) {

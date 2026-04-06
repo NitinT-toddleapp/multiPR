@@ -6,6 +6,8 @@ export const COMMANDS = {
   NEW_LANE: `${EXTENSION_ID}.newLane`,
   DELETE_LANE: `${EXTENSION_ID}.deleteLane`,
   OPEN_LANE: `${EXTENSION_ID}.openLane`,
+  REFRESH_LANES: `${EXTENSION_ID}.refreshLanes`,
+  IMPORT_WORKTREES: `${EXTENSION_ID}.importWorktrees`,
   SIGN_IN: `${EXTENSION_ID}.signIn`,
   SIGN_OUT: `${EXTENSION_ID}.signOut`,
   CREATE_PR: `${EXTENSION_ID}.createPr`,
