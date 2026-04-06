@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as crypto from "crypto";
 import { LaneManager } from "../../lanes/lane-manager";
 import { AgentManager } from "../../agents/agent-manager";
 import { PrService } from "../../pr/pr-service";
@@ -13,12 +14,15 @@ import type { LlmProvider } from "../../llm/llm-provider";
 import type { WebviewMessage } from "./message-handler";
 
 function getNonce(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let nonce = "";
-  for (let i = 0; i < 32; i++) {
-    nonce += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return nonce;
+  return crypto.randomBytes(16).toString("hex");
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 export class WebviewProvider {
@@ -246,7 +250,7 @@ export class WebviewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <link href="${styleUri}" rel="stylesheet">
-  <title>${laneId}</title>
+  <title>${escapeHtml(laneId)}</title>
 </head>
 <body>
   <div id="app" data-lane-id="${laneId}"></div>

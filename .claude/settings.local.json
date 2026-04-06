@@ -1,11 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(node esbuild.config.mjs --production)",
-      "Bash(code:*)",
-      "Bash(npm run:*)",
-      "Bash(echo \"EXIT: $?\")",
-      "Bash(echo \"EXIT:$?\")"
+      "Bash(*)",
+      "Edit(*)",
+      "Write(*)"
     ]
   }
 }

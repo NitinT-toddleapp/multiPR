@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { spawn } from "child_process";
 import { ToolExecutor, AGENT_TOOLS } from "./tool-executor";
 import { EventBus } from "../events/event-bus";
 import { log, logError } from "../utils/logger";
@@ -102,7 +101,7 @@ export class AgentSession {
 
       this.conversationHistory.push({ role: "assistant", content: response.content });
 
-      if (toolUses.length === 0 || response.stop_reason === "end_turn") {
+      if (toolUses.length === 0) {
         break;
       }
 

@@ -40,14 +40,28 @@
 
 <div class="chat">
   <div class="messages" bind:this={messagesEl}>
+    {#if $messages.length === 0 && !$isAgentRunning}
+      <div class="onboarding">
+        <div class="onboarding-icon">🤖</div>
+        <h3>Agent ready</h3>
+        <p>Type a task below to get started. The agent can read and edit files, run commands, and create pull requests.</p>
+        <div class="onboarding-examples">
+          <span class="example">"Add a login button to the header"</span>
+          <span class="example">"Write tests for the auth module"</span>
+          <span class="example">"Fix the crash on logout"</span>
+        </div>
+      </div>
+    {/if}
+
     {#each $messages as msg (msg.id ?? msg.timestamp)}
       <div class="message {msg.role}">
-        <div class="role-label">{msg.role}</div>
+        <div class="role-label">{msg.role === "user" ? "You" : msg.role === "assistant" ? "Agent" : "System"}</div>
         <div class="content">{msg.content}</div>
       </div>
     {/each}
 
     {#if $pendingApproval}
+      <div class="status-label waiting">⏸ Waiting for your approval</div>
       <ApprovalBar request={$pendingApproval} />
     {/if}
 
@@ -56,6 +70,7 @@
         <span class="dot"></span>
         <span class="dot"></span>
         <span class="dot"></span>
+        <span class="thinking-label">Agent is thinking...</span>
       </div>
     {/if}
   </div>
@@ -69,11 +84,12 @@
       disabled={$isAgentRunning && !$pendingApproval}
     ></textarea>
     <div class="actions">
-      <button class="send" onclick={send} disabled={$isAgentRunning || !userInput.trim()}>
+      <button class="send" onclick={send} disabled={$isAgentRunning || !userInput.trim()}
+        title={$isAgentRunning ? "Wait for the agent to finish" : "Send message (Enter)"}>
         Send
       </button>
       {#if $isAgentRunning}
-        <button class="stop" onclick={stop}>Stop</button>
+        <button class="stop" onclick={stop} title="Stop the agent mid-task">⏹ Stop Agent</button>
       {/if}
     </div>
   </div>
@@ -88,7 +104,16 @@
   .system { background: var(--vscode-editorWidget-background); font-style: italic; opacity: 0.8; }
   .role-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.6; margin-bottom: 4px; }
   .content { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
-  .thinking { display: flex; gap: 4px; padding: 8px; }
+  .onboarding { text-align: center; padding: 32px 16px; opacity: 0.8; }
+  .onboarding-icon { font-size: 36px; margin-bottom: 12px; }
+  .onboarding h3 { margin: 0 0 8px; font-size: 15px; }
+  .onboarding p { margin: 0 0 16px; font-size: 13px; opacity: 0.75; line-height: 1.5; }
+  .onboarding-examples { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .example { font-size: 12px; background: var(--vscode-textCodeBlock-background); padding: 4px 10px; border-radius: 12px; opacity: 0.8; font-style: italic; }
+  .status-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; padding: 4px 8px; margin: 4px 0; border-radius: 4px; }
+  .waiting { color: var(--vscode-editorWarning-foreground); background: var(--vscode-editorWarning-background, rgba(255,200,0,0.1)); }
+  .thinking { display: flex; align-items: center; gap: 4px; padding: 8px; }
+  .thinking-label { font-size: 12px; opacity: 0.6; margin-left: 4px; font-style: italic; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--vscode-foreground); opacity: 0.4; animation: pulse 1.2s ease-in-out infinite; }
   .dot:nth-child(2) { animation-delay: 0.2s; }
   .dot:nth-child(3) { animation-delay: 0.4s; }

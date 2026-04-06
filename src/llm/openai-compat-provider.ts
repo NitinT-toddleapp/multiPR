@@ -43,7 +43,7 @@ export class OpenAiCompatProvider implements LlmProvider {
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`OpenAI-compat API error ${res.status}: ${text}`);
+      throw new Error(`OpenAI-compat API error ${res.status}: ${text.slice(0, 200)}`);
     }
 
     const data = (await res.json()) as OaiResponse;

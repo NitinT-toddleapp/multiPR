@@ -1,9 +1,13 @@
 import * as vscode from "vscode";
+import { exec } from "child_process";
+import { promisify } from "util";
 import { GitService } from "../git/git-service";
 import { log } from "../utils/logger";
 import { CONFIG } from "../constants";
 import type { LlmProvider } from "../llm/llm-provider";
 import type { PullRequestInfo } from "./types";
+
+const execAsync = promisify(exec);
 
 export class PrService {
   constructor(private readonly gitService: GitService) {}
@@ -113,10 +117,6 @@ Respond in JSON format:
   }
 
   private async getRemoteInfo(): Promise<{ owner: string; repo: string }> {
-    const { exec } = await import("child_process");
-    const { promisify } = await import("util");
-    const execAsync = promisify(exec);
-
     const { stdout } = await execAsync("git remote get-url origin", {
       cwd: this.gitService.getRepoRoot(),
     });

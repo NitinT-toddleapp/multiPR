@@ -61,13 +61,3 @@ export class ClaudeCliProvider implements LlmProvider {
   }
 }
 
-/**
- * Used by the agent loop to run a full agentic conversation turn via Claude CLI.
- * Since the CLI doesn't expose structured tool-use, we use a text-based protocol.
- */
-export async function claudeCliAgentTurn(
-  conversationText: string
-): Promise<string> {
-  const provider = new ClaudeCliProvider();
-  return provider.complete(conversationText);
-}

@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import { exec } from "child_process";
+import * as crypto from "crypto";
+import { exec, spawn } from "child_process";
 import { promisify } from "util";
 import { logError } from "../utils/logger";
 
@@ -103,10 +104,10 @@ export class ToolExecutor {
     }
   }
 
-  private readFile(filePath: string): string {
+  private async readFile(filePath: string): Promise<string> {
     const absolute = path.resolve(this.worktreePath, filePath);
     this.validatePath(absolute);
-    return fs.readFileSync(absolute, "utf-8");
+    return fs.promises.readFile(absolute, "utf-8");
   }
 
   private writeFile(filePath: string, content: string): string {
@@ -127,22 +128,29 @@ export class ToolExecutor {
   }
 
   private async searchFiles(pattern: string, glob?: string): Promise<string> {
-    const globArg = glob ? `--include='${glob}'` : "";
-    try {
-      const { stdout } = await execAsync(
-        `grep -rn "${pattern}" ${globArg} .`,
-        { cwd: this.worktreePath, maxBuffer: 1024 * 1024 }
-      );
-      return stdout || "No matches found.";
-    } catch {
-      return "No matches found.";
-    }
+    return new Promise((resolve) => {
+      const args = ["-rn", pattern];
+      if (glob) {
+        args.push(`--include=${glob}`);
+      }
+      args.push(".");
+
+      const child = spawn("grep", args, {
+        cwd: this.worktreePath,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+
+      let stdout = "";
+      child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+      child.on("close", () => resolve(stdout.trim() || "No matches found."));
+      child.on("error", () => resolve("No matches found."));
+    });
   }
 
-  private listFiles(dirPath?: string): string {
+  private async listFiles(dirPath?: string): Promise<string> {
     const absolute = path.resolve(this.worktreePath, dirPath ?? ".");
     this.validatePath(absolute);
-    const entries = fs.readdirSync(absolute, { withFileTypes: true });
+    const entries = await fs.promises.readdir(absolute, { withFileTypes: true });
     return entries
       .map((e) => `${e.isDirectory() ? "d" : "f"} ${e.name}`)
       .join("\n");
@@ -150,7 +158,19 @@ export class ToolExecutor {
 
   private validatePath(absolute: string): void {
     const resolved = path.resolve(absolute);
-    if (!resolved.startsWith(path.resolve(this.worktreePath))) {
+    // Follow symlinks to prevent symlink-based path traversal
+    let realResolved = resolved;
+    try {
+      realResolved = fs.realpathSync(resolved);
+    } catch {
+      // Path doesn't exist yet (e.g. new file write) — check parent dir instead
+      try {
+        realResolved = fs.realpathSync(path.dirname(resolved));
+      } catch {
+        // Parent doesn't exist either; fall back to unresolved check
+      }
+    }
+    if (!realResolved.startsWith(path.resolve(this.worktreePath))) {
       throw new Error("Path traversal blocked: path is outside worktree");
     }
   }
